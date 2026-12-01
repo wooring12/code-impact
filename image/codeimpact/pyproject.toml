@@ -1,0 +1,34 @@
+[project]
+name = "codeimpact"
+version = "0.1.0"
+description = "Source impact analysis: search -> call graph expansion -> pruning, exposed as MCP servers"
+requires-python = ">=3.11"
+dependencies = [
+  "tree-sitter>=0.24,<0.26",
+  "tree-sitter-java>=0.23",
+  "tree-sitter-typescript>=0.23",
+  "mcp>=1.20,<2",
+  "httpx>=0.27",
+  "pyyaml>=6",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30",
+  "websockets>=13",
+]
+
+[project.scripts]
+codeimpact = "codeimpact.cli:main"
+codeimpact-search-mcp = "codeimpact.mcp_servers:run_search"
+codeimpact-callgraph-mcp = "codeimpact.mcp_servers:run_callgraph"
+codeimpact-impact-mcp = "codeimpact.mcp_servers:run_impact"
+codeimpact-llm-shim = "codeimpact.llm_shim:main"
+codeimpact-flow = "codeimpact.flow.app:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["codeimpact", "codeimpact.flow"]
+
+[tool.setuptools.package-data]
+"codeimpact.flow" = ["sql/*.sql", "static/*"]

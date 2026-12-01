@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Coder 흐름</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<!-- 상단: 실행 제목과 판정 버튼(어느 메뉴에서나 사용) -->
+<header class="topbar">
+  <div class="brand"><span class="logo">AC</span><span class="brand-name">AI-Coder 흐름</span><span class="brand-sub" id="runTitle">실행 없음</span><span id="idle" class="tag warn hidden"></span></div>
+  <div class="top-right">
+    <span id="busy" class="busy hidden"></span>
+    <button class="btn" id="btnVerify">실행 확인</button>
+    <span class="vsep"></span>
+    <button class="btn good" id="btnApprove">승인</button>
+    <button class="btn" id="btnReject">반려</button>
+    <button class="btn" id="btnAbort">실행 중단</button>
+    <span id="me" class="me"></span>
+  </div>
+</header>
+<!-- 진행 단계 7개 -->
+<div class="steps" id="steps"></div>
+<!-- 메뉴: 한 번에 한 화면만 전체 크기로 표시 -->
+<nav class="nav" id="nav"></nav>
+<div id="notice" class="notice hidden"></div>
+
+<main class="views">
+  <section class="view" data-view="work">
+    <div class="req">
+      <div class="req-label" id="reqLabel">SR 요건</div>
+      <div class="chips" id="chips"></div>
+      <div class="models" id="models"></div>
+      <textarea id="reqText" placeholder="요건 입력"></textarea>
+      <div class="req-actions">
+        <button class="btn primary" id="btnSend">실행 시작</button>
+        <button class="btn" id="btnInterrupt">응답 중단</button>
+      </div>
+      <div class="req-foot">
+        <span id="wsInfo" class="pane-sub"></span>
+        <button class="btn" id="btnReset">작업본 초기화</button>
+      </div>
+    </div>
+    <div class="pane">
+      <div class="pane-head"><span class="pane-title">Codex 터미널</span><span class="pane-sub" id="termInfo"></span></div>
+      <div id="term"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="analysis">
+    <aside class="side" id="analysisNav"></aside>
+    <div class="col">
+      <div class="bar hidden" id="analysisBar"></div>
+      <div class="fill" id="analysisBody"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="arch">
+    <div class="pane-head">
+      <span class="pane-title">아키텍처</span>
+      <span class="legend">
+        <i class="lg st-hit"></i>예측·수정 일치 <i class="lg st-mod"></i>수정(예측 밖) <i class="lg st-pred"></i>예측(미수정)
+        <i class="lg st-read"></i>조회 <i class="lg st-link"></i>연결
+      </span>
+    </div>
+    <div class="arch-wrap"><svg id="arch" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div class="node-detail" id="nodeDetail"></div>
+  </section>
+
+  <section class="view" data-view="diff">
+    <aside class="side" id="diffNav"></aside>
+    <div class="fill" id="diffBody"></div>
+  </section>
+
+  <section class="view" data-view="screen">
+    <div class="bar" id="screenBar"></div>
+    <div class="screen-body">
+      <iframe id="pv" class="hidden" title="대상 업무 화면"></iframe>
+      <div id="shotsBody" class="fill hidden"></div>
+      <div id="pvEmpty" class="empty hidden"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="checks"><div class="fill" id="checksBody"></div></section>
+  <section class="view" data-view="impact"><div class="fill" id="impactBody"></div></section>
+  <section class="view" data-view="events"><div class="bar hidden" id="eventsBar"></div><div class="fill" id="eventsBody"></div></section>
+  <section class="view" data-view="history"><div class="fill" id="historyBody"></div></section>
+</main>
+
+<div id="modal" class="modal hidden"><div class="modal-mask"></div><div class="modal-panel" id="modalPanel"></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+# code-impact: Codex 에이전트 + Elasticsearch + OpenSearch + 색인기
+# 기동:   docker compose up -d --build
+# 색인:   docker compose run --rm indexer
+# 접속:   docker exec -it ci-agent ci-attach      (tmux 분리: Ctrl-b d)
+# 화면:   ${CI_PUBLIC_URL:-https://example.com:8443/flow/} (리버스 프록시/패스키)
+name: code-impact
+
+x-tools: &tools
+  image: code-impact:0.1
+  environment: &toolenv
+    CI_ES_URL: http://elasticsearch:9200
+    CI_OS_URL: http://opensearch:9200
+    CI_EMBED_URL: http://ao-embed:8000/v1
+    CI_RERANK_URL: http://ao-rerank:8000
+    CI_ONTOLOGY_URL: http://ao-backend:3001
+  networks: [ci, ao]
+
+services:
+  elasticsearch:
+    image: elasticsearch:9.5.5
+    container_name: ci-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      node.store.allow_mmap: "false"       # 호스트 vm.max_map_count 65530(sudo 불가) 대응
+      ES_JAVA_OPTS: -Xms2g -Xmx2g
+    volumes: ["./data/es:/usr/share/elasticsearch/data"]
+    ports: ["127.0.0.1:19200:9200"]
+    mem_limit: 4g
+    networks: [ci]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      retries: 30
+    restart: unless-stopped
+
+  opensearch:
+    image: opensearchproject/opensearch:3.9.0
+    container_name: ci-opensearch
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      node.store.allow_mmap: "false"
+      OPENSEARCH_JAVA_OPTS: -Xms2g -Xmx2g
+    volumes: ["./data/os:/usr/share/opensearch/data"]
+    ports: ["127.0.0.1:19201:9200"]
+    mem_limit: 4g
+    networks: [ci]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      retries: 30
+    restart: unless-stopped
+
+  indexer:
+    <<: *tools
+    pull_policy: never
+    profiles: ["tools"]
+    command: ["codeimpact", "index"]
+    volumes:
+      - ./repos:/src:ro
+      - ./data/index:/data
+      - ./config/scope.yaml:/etc/codeimpact/scope.yaml:ro
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+      opensearch: {condition: service_healthy}
+
+  agent:
+    <<: *tools
+    build:
+      context: .
+      dockerfile: image/Dockerfile
+    container_name: ci-agent
+    command: ["agent"]
+    tty: true
+    stdin_open: true
+    environment:
+      <<: *toolenv
+      # 게이트웨이 경유 모델(config/models.yaml 의 deepseek 등)용. 중계기가 /gw/ 주소를 이 대상으로 보낸다
+      CI_LLM_UPSTREAMS: gw=${CI_GATEWAY_URL:-}
+      CI_GATEWAY_API_KEY: ${CI_GATEWAY_API_KEY:-}
+      # 외부 제공자가 답을 시작하지 않고 멈출 때: 대상별 첫 응답 대기 한도(초)와 재요청 횟수(codeimpact-llm-shim)
+      CI_LLM_FIRST_TIMEOUTS: gw=${CI_GATEWAY_FIRST_TIMEOUT:-60}
+      CI_LLM_FIRST_TRIES: "4"
+    volumes:
+      - ./repos:/src:ro
+      - ./data/index:/data:ro
+      - ./config/scope.yaml:/etc/codeimpact/scope.yaml:ro
+      - ./image/codex-config.toml:/opt/ci/codex-config.toml:ro
+      - ./image/qwen-models.json:/opt/ci/qwen-models.json:ro
+      - ./image/AGENTS.md:/opt/ci/AGENTS.md:ro
+      - ./state/home:/home/agent
+      - ./state/workspace:/workspace
+      - ./run/tmux:/run/tmux          # tmux 공유 소켓(ci-flow가 화면 표시·프롬프트 전송에 사용)
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 8g
+    cpus: 8
+    restart: unless-stopped
+
+  # AI-Coder 흐름 화면(판정·기록). 공개 포트 없음: 유닉스 소켓 ./run/flow/flow.sock → PC의 SSH 터널 → web-hub /flow/
+  flow:
+    image: code-impact:0.1
+    pull_policy: never
+    container_name: ci-flow
+    entrypoint: ["tini", "--", "codeimpact-flow"]
+    environment:
+      ADMIN_USERS: ${ADMIN_USERS:-}
+      CI_MODEL_NAME: Qwen3.8-27B        # models.yaml 이 없을 때만 쓰는 표시 이름
+    volumes:
+      - ./repos:/src:ro                              # 작업본 git alternates 대상
+      - ./state/workspace:/workspace                 # git 상태·diff, 초기화
+      - ./state/home/.codex/sessions:/sessions:ro    # Codex 세션 기록
+      - ./data/index:/data:ro                        # graph.db
+      - ./data/flow:/flowdata                        # 실행 기록 DB·보관 파일
+      - ./run/tmux:/run/tmux
+      - ./run/flow:/run/flow
+      - ./run/app:/run/app
+      - ./config/scope.yaml:/etc/codeimpact/scope.yaml:ro
+      - ./config/scenarios.yaml:/etc/codeimpact/scenarios.yaml:ro
+      - ./config/models.yaml:/etc/codeimpact/models.yaml:ro
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    networks: [ci]
+    restart: unless-stopped
+
+  # 실행 스택: 고친 코드 빌드·기동·화면 캡처. ao* 네트워크와 분리, 작업은 유닉스 소켓 ./run/app/jobd.sock 으로만 받는다
+  app-db:
+    image: postgres:16-alpine
+    container_name: ci-app-db
+    environment:
+      POSTGRES_PASSWORD: ${CI_APP_DB_PASSWORD:?.env 에 CI_APP_DB_PASSWORD 필요}
+    volumes: ["./data/app/pg:/var/lib/postgresql/data"]
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: image-app/Dockerfile
+    image: code-impact-app:0.1
+    container_name: ci-app
+    environment:
+      PGHOST: ci-app-db
+      PGPASSWORD: ${CI_APP_DB_PASSWORD}
+    volumes:
+      - ./repos:/src:ro                       # 작업본 git alternates 대상
+      - ./state/workspace:/workspace          # 빌드 대상(산출물은 git 제외 폴더)
+      - ./data/app/gradle:/cache/gradle
+      - ./data/app/npm:/cache/npm
+      - ./data/app/home:/home/build
+      - ./data/app/baseline:/baseline         # 원본 커밋 빌드 보관본("전" 스택)
+      - ./data/flow/artifacts:/artifacts      # 로그·캡처(ci-flow가 읽음)
+      - ./run/app:/run/app
+      - ./image-app/shots.cjs:/opt/app/shots.cjs:ro
+    tmpfs: ["/tmp:size=2g,exec"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 28g
+    cpus: 16
+    networks: [app]
+    depends_on:
+      app-db: {condition: service_healthy}
+    restart: unless-stopped
+
+networks:
+  app: {}
+  ci: {}
+  ao:
+    external: true
+    name: auto-ontology_default

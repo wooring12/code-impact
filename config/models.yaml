@@ -1,0 +1,12 @@
+# AI-Coder 실행에 쓸 모델 후보. 흐름 화면의 "모델" 선택에 나오고, 고른 모델의 args 로 Codex 를 띄운다.
+# args: Codex 실행 인자(-c 설정 덮어쓰기). 공급자 정의는 image/codex-config.toml 의 [model_providers.*].
+default: qwen
+models:
+  qwen:
+    label: Qwen3.8-27B
+    note: A100 SGLang(로컬, 무료)
+    args: ""
+  deepseek:
+    label: deepseek-v4.1-flash
+    note: LLM 게이트웨이 → OrcaRouter(외부, 유료)
+    args: "-c model_provider=gateway -c model=deepseek-v4.1-flash -c model_context_window=262144"

@@ -1,0 +1,190 @@
+# AI-Coder 흐름 화면 요건 후보. title·requirement·scope만 화면과 에이전트에 보인다.
+# screens(화면 캡처 절차)와 checks(인수 확인)는 판정용이며 에이전트에 전달하지 않는다.
+scenarios:
+  product-list-min-opening:
+    title: 예금 상품 목록 최소 개설 금액 열 추가
+    scope: 화면
+    requirement: |
+      예금 상품 목록 화면(상품 > 예금 상품)에 "최소 개설 금액" 열을 추가한다.
+      - 값은 상품 조회 API가 이미 내려주는 최소 개설 금액(minRequiredOpeningBalance)을 쓴다.
+      - 금액 열은 통화 열 다음에 두고, 값이 없으면 빈칸으로 표시한다.
+      - 백엔드는 수정하지 않는다.
+    screens:
+      - name: 예금 상품 목록
+        path: /products/saving-products
+        asserts:
+          - {name: "목록에 '최소 개설 금액' 열 표시", text: "최소 개설 금액"}
+          - {name: "최소 개설 금액 값(10,000) 표시", text: "10,000"}
+
+  close-reason-required:
+    title: 예금 해지 사유 코드 필수 입력
+    scope: 화면 · API · DB
+    requirement: |
+      예금 계좌 해지 시 "해지 사유"를 반드시 입력받는다.
+      - 해지 화면에 해지 사유 선택 항목(고객 요청, 타행 이전, 상품 전환, 기타)을 추가하고 필수로 한다.
+      - 해지 API는 해지 사유 코드(closureReasonCode)가 없으면 오류를 돌려준다.
+      - 해지 사유 코드는 예금 계좌 테이블에 새 컬럼(closure_reason_code)으로 저장한다. 컬럼 추가는 DB 변경 스크립트(Liquibase)로 한다.
+      - 계좌 상세 조회 API와 계좌 상세 화면에 해지 사유를 표시한다.
+    screens:
+      - name: 예금 해지 화면
+        path: /clients/1/savings-accounts/1/actions/Close
+        asserts:
+          - {name: "해지 화면에 '해지 사유' 항목 표시", text: "해지 사유"}
+      - name: 예금 계좌 상세
+        path: /clients/1/savings-accounts/1/transactions
+    checks:
+      - {type: db_column, name: "예금 계좌 테이블에 closure_reason_code 컬럼", table: m_savings_account, column: closure_reason_code}
+      - type: api
+        name: "해지 사유 없이 해지 요청 시 오류(400)와 closureReasonCode 안내"
+        method: POST
+        path: "/savingsaccounts/2?command=close"
+        body: {closedOnDate: "12 November 2026", dateFormat: "dd MMMM yyyy", locale: "en", withdrawBalance: true}
+        status: 400
+        body_has: closureReasonCode
+
+  product-non-face-to-face:
+    title: 예금 상품 비대면 가입 가능 항목 추가
+    scope: 화면 · API · DB
+    requirement: |
+      예금 상품에 "비대면 가입 가능" 여부 항목을 추가한다.
+      - 예금 상품 테이블에 새 컬럼(allow_non_face_to_face, 기본값 false)을 DB 변경 스크립트(Liquibase)로 추가한다.
+      - 상품 등록·수정 API와 상품 조회 API에 allowNonFaceToFace 항목을 추가한다.
+      - 상품 등록·수정 화면에 "비대면 가입 가능" 체크 항목을, 상품 상세 화면에 값을 표시한다.
+    screens:
+      - name: 예금 상품 등록 화면
+        path: /products/saving-products/create
+        asserts:
+          - {name: "등록 화면에 '비대면 가입 가능' 항목 표시", text: "비대면 가입 가능"}
+      - name: 예금 상품 상세
+        path: /products/saving-products/1/general
+        asserts:
+          - {name: "상세 화면에 '비대면 가입 가능' 표시", text: "비대면 가입 가능"}
+    checks:
+      - {type: db_column, name: "예금 상품 테이블에 allow_non_face_to_face 컬럼", table: m_savings_product, column: allow_non_face_to_face}
+      - {type: api, name: "상품 조회 API에 allowNonFaceToFace 항목", path: "/savingsproducts/1", json_has: allowNonFaceToFace}
+
+  product-list-count:
+    title: 예금 상품 목록 조회 건수 표시
+    scope: 화면
+    requirement: |
+      예금 상품 목록 화면(상품 > 예금 상품)의 표 위에 조회된 상품 건수를 "전체 N건" 형식으로 표시한다.
+      - 상품명 검색이나 회계 분류 필터를 적용하면 걸러진 결과의 건수로 바뀐다.
+      - 문구는 번역 파일로 관리한다(한국어 "전체 N건").
+      - 백엔드는 수정하지 않는다.
+    screens:
+      - name: 예금 상품 목록
+        path: /products/saving-products
+        asserts:
+          - {name: "목록 위에 '전체 2건' 표시", text: "전체 2건"}
+
+  term-min-opening-rename:
+    title: 한국어 용어 "최소 기초 잔액"을 "최소 개설 금액"으로 통일
+    scope: 화면(번역)
+    requirement: |
+      한국어 화면에 "최소 기초 잔액"으로 표시되는 용어를 "최소 개설 금액"으로 통일한다.
+      - 예금 상품 상세·등록·수정 화면 등 이 용어가 나오는 한국어 문구를 모두 바꾼다.
+      - 영어 등 다른 언어 문구와 프로그램 코드(키 이름)는 바꾸지 않는다.
+    screens:
+      - name: 예금 상품 상세
+        path: /products/saving-products/1/general
+        asserts:
+          - {name: "상세 화면에 '최소 개설 금액' 표시", text: "최소 개설 금액"}
+          - {name: "상세 화면에 '최소 기초 잔액' 없음", absent: "최소 기초 잔액"}
+
+  account-days-since-open:
+    title: 예금 계좌 상세 개설 후 경과일 표시
+    scope: 화면
+    requirement: |
+      예금 계좌 상세 화면(일반 탭)의 저축 내역 영역에 "개설 후 경과일" 항목을 추가한다.
+      - 값은 활성화 날짜부터 오늘까지의 일수를 "N일" 형식으로 표시한다.
+      - 활성화 날짜가 없는 계좌는 항목을 표시하지 않는다.
+      - 백엔드는 수정하지 않는다.
+    screens:
+      - name: 예금 계좌 상세(일반)
+        path: /clients/1/savings-accounts/1/general
+        asserts:
+          - {name: "일반 탭에 '개설 후 경과일' 표시", text: "개설 후 경과일"}
+
+  tx-totals-summary:
+    title: 예금 거래 내역 입금·출금 합계 표시
+    scope: 화면
+    requirement: |
+      예금 계좌 거래 내역 화면(거래 탭)의 표 위에 "입금 합계"와 "출금 합계"를 표시한다.
+      - 화면에 조회된 거래 중 취소(반전)되지 않은 거래만 더한다.
+      - 금액은 계좌 통화 형식으로 표시한다.
+      - 백엔드는 수정하지 않는다.
+    screens:
+      - name: 예금 거래 내역
+        path: /clients/1/savings-accounts/1/transactions
+        asserts:
+          - {name: "거래 내역에 '입금 합계' 표시", text: "입금 합계"}
+          - {name: "거래 내역에 '출금 합계' 표시", text: "출금 합계"}
+
+  deposit-limit:
+    title: 예금 입금 1회 한도(1억 원) 검증
+    scope: API
+    requirement: |
+      예금 계좌 입금 1회 한도를 1억 원으로 제한한다.
+      - 입금 API(POST /savingsaccounts/{계좌ID}/transactions?command=deposit)에서 거래 금액(transactionAmount)이 100,000,000을 넘으면 입력 오류(HTTP 400)를 돌려준다.
+      - 오류 코드에는 deposit.amount.exceeds.limit 문구가 들어가야 한다.
+      - 한도 이하 입금은 기존과 같이 처리한다. 출금과 화면은 바꾸지 않는다.
+    checks:
+      - type: api
+        name: "1억 원 초과 입금 시 오류(400)와 deposit.amount.exceeds.limit 안내"
+        method: POST
+        path: "/savingsaccounts/4/transactions?command=deposit"
+        body: {transactionDate: "12 November 2026", transactionAmount: 100000001, paymentTypeId: 1, dateFormat: "dd MMMM yyyy", locale: "en"}
+        status: 400
+        body_has: deposit.amount.exceeds.limit
+      - type: api
+        name: "한도 이하(5만 원) 입금 정상 처리"
+        method: POST
+        path: "/savingsaccounts/4/transactions?command=deposit"
+        body: {transactionDate: "12 November 2026", transactionAmount: 50000, paymentTypeId: 1, dateFormat: "dd MMMM yyyy", locale: "en"}
+        status: 200
+
+  withdraw-note-required:
+    title: 고액 출금(500만 원 이상) 적요 필수
+    scope: API
+    requirement: |
+      예금 계좌에서 500만 원 이상을 출금할 때는 적요(note)를 반드시 입력받는다.
+      - 출금 API(POST /savingsaccounts/{계좌ID}/transactions?command=withdrawal)에서 거래 금액(transactionAmount)이 5,000,000 이상인데 note가 없거나 비어 있으면 입력 오류(HTTP 400)를 돌려준다.
+      - 오류 응답에는 대상 항목 이름 note가 들어가야 한다.
+      - 500만 원 미만 출금과 입금은 기존과 같이 처리한다. 화면은 바꾸지 않는다.
+    checks:
+      - type: api
+        name: "600만 원 출금, 적요 없음 → 오류(400)와 note 안내"
+        method: POST
+        path: "/savingsaccounts/2/transactions?command=withdrawal"
+        body: {transactionDate: "12 November 2026", transactionAmount: 6000000, paymentTypeId: 1, dateFormat: "dd MMMM yyyy", locale: "en"}
+        status: 400
+        body_has: note
+      - type: api
+        name: "600만 원 출금, 적요 있음 → 정상 처리"
+        method: POST
+        path: "/savingsaccounts/2/transactions?command=withdrawal"
+        body: {transactionDate: "12 November 2026", transactionAmount: 6000000, paymentTypeId: 1, note: "전세 보증금 이체", dateFormat: "dd MMMM yyyy", locale: "en"}
+        status: 200
+      - type: api
+        name: "10만 원 출금, 적요 없음 → 정상 처리"
+        method: POST
+        path: "/savingsaccounts/2/transactions?command=withdrawal"
+        body: {transactionDate: "12 November 2026", transactionAmount: 100000, paymentTypeId: 1, dateFormat: "dd MMMM yyyy", locale: "en"}
+        status: 200
+
+  product-active-account-count:
+    title: 예금 상품 가입 계좌 수 조회·표시
+    scope: 화면 · API
+    requirement: |
+      예금 상품별로 현재 활성 상태인 계좌 수를 조회해 보여준다.
+      - 상품 단건 조회 API(GET /savingsproducts/{상품ID}) 응답에 활성 계좌 수 항목 activeAccountCount(정수)를 추가한다. 활성 계좌가 없으면 0이다.
+      - 예금 상품 상세 화면(일반 탭)의 세부 영역에 "가입 계좌 수" 항목으로 표시한다.
+      - DB 구조는 바꾸지 않는다.
+    screens:
+      - name: 예금 상품 상세
+        path: /products/saving-products/1/general
+        asserts:
+          - {name: "상세 화면에 '가입 계좌 수' 표시", text: "가입 계좌 수"}
+    checks:
+      - {type: api, name: "상품 1 조회 API의 activeAccountCount = 4", path: "/savingsproducts/1", json_has: activeAccountCount, json_equals: {activeAccountCount: 4}}
+      - {type: api, name: "상품 2 조회 API의 activeAccountCount = 2", path: "/savingsproducts/2", json_has: activeAccountCount, json_equals: {activeAccountCount: 2}}
